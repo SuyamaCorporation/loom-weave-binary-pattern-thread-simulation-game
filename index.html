@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>機織り バイナリパターン 糸シミュレーター</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  canvas { image-rendering: pixelated; }
+  .color-swatch { width: 28px; height: 28px; cursor: pointer; border-radius: 4px; }
+  .selected-swatch { outline: 3px solid #fff; outline-offset: 2px; }
+  .bit-cell {
+    width: 20px; height: 20px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: bold; border-radius: 2px;
+    user-select: none; transition: background 0.1s;
+  }
+  .bit-0 { background: #374151; color: #9ca3af; }
+  .bit-1 { background: #6366f1; color: #fff; }
+</style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen">
+<div class="max-w-5xl mx-auto p-4">
+  <h1 class="text-2xl font-bold text-center mb-1 text-indigo-300">🧵 機織り バイナリパターン シミュレーター</h1>
+  <p class="text-center text-gray-400 text-sm mb-4">経糸・緯糸のパターンをビットで設定し、織り模様をプレビュー</p>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+    <!-- Left: Controls -->
+    <div class="lg:col-span-1 space-y-3">
+      <!-- Presets -->
+      <div class="bg-gray-800 rounded-xl p-3">
+        <h2 class="text-sm font-semibold text-indigo-300 mb-2">プリセットパターン</h2>
+        <div class="flex flex-wrap gap-1">
+          <button onclick="applyPreset('plain')" class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded">平織り</button>
+          <button onclick="applyPreset('twill22')" class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded">綾織2/2</button>
+          <button onclick="applyPreset('herringbone')" class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded">ヘリンボーン</button>
+          <button onclick="applyPreset('houndstooth')" class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded">千鳥格子</button>
+          <button onclick="applyPreset('satin')" class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded">朱子織り</button>
+        </div>
+      </div>
+
+      <!-- Warp Colors -->
+      <div class="bg-gray-800 rounded-xl p-3">
+        <h2 class="text-sm font-semibold text-indigo-300 mb-2">経糸カラー（最大8色）</h2>
+        <div id="warpColorPalette" class="flex flex-wrap gap-1 mb-2"></div>
+        <div class="flex gap-2 items-center">
+          <label class="text-xs text-gray-400">色追加:</label>
+          <input type="color" id="warpColorPicker" value="#e74c3c" class="w-8 h-8 rounded cursor-pointer bg-transparent border-0">
+          <button onclick="addWarpColor()" class="text-xs bg-gray-600 hover:bg-gray-500 px-2 py-1 rounded">追加</button>
+        </div>
+        <div class="mt-2">
+          <label class="text-xs text-gray-400 block mb-1">経糸カラー割り当て (8本分)</label>
+          <div id="warpAssign" class="flex flex-wrap gap-1"></div>
+        </div>
+      </div>
+
+      <!-- Weft Colors -->
+      <div class="bg-gray-800 rounded-xl p-3">
+        <h2 class="text-sm font-semibold text-indigo-300 mb-2">緯糸カラー（最大8色）</h2>
+        <div id="weftColorPalette" class="flex flex-wrap gap-1 mb-2"></div>
+        <div class="flex gap-2 items-center">
+          <input type="color" id="weftColorPicker" value="#3498db" class="w-8 h-8 rounded cursor-pointer bg-transparent border-0">
+          <button onclick="addWeftColor()" class="text-xs bg-gray-600 hover:bg-gray-500 px-2 py-1 rounded">追加</button>
+        </div>
+        <div class="mt-2">
+          <label class="text-xs text-gray-400 block mb-1">緯糸カラー割り当て (8本分)</label>
+          <div id="weftAssign" class="flex flex-wrap gap-1"></div>
+        </div>
+      </div>
+
+      <!-- Pattern Name & Save -->
+      <div class="bg-gray-800 rounded-xl p-3">
+        <h2 class="text-sm font-semibold text-indigo-300 mb-2">パターン保存</h2>
+        <input type="text" id="patternName" placeholder="パターン名" class="w-full bg-gray-700 rounded px-2 py-1 text-sm mb-2">
+        <div class="flex gap-2">
+          <button onclick="savePattern()" class="flex-1 text-xs bg-green-700 hover:bg-green-600 py-1 rounded">保存</button>
+          <button onclick="exportPNG()" class="flex-1 text-xs bg-blue-700 hover:bg-blue-600 py-1 rounded">PNG出力</button>
+        </div>
+        <div id="savedPatterns" class="mt-2 space-y-1"></div>
+      </div>
+    </div>
+
+    <!-- Right: Draft + Preview -->
+    <div class="lg:col-span-2 space-y-3">
+      <!-- Threading Draft -->
+      <div class="bg-gray-800 rounded-xl p-3">
+        <h2 class="text-sm font-semibold text-indigo-300 mb-2">通し図（Treading Draft）- クリックでビット切替</h2>
+        <div class="overflow-x-auto">
+          <div id="draftGrid" class="flex gap-0.5 flex-col"></div>
+        </div>
+      </div>
+
+      <!-- Treadling -->
+      <div class="bg-gray-800 rounded-xl p-3">
+        <h2 class="text-sm font-semibold text-indigo-300 mb-2">踏み方（Treadling）- 8行×4列</h2>
+        <div id="treadlingGrid" class="flex gap-0.5 flex-col"></div>
+      </div>
+
+      <!-- Weave Preview Canvas -->
+      <div class="bg-gray-800 rounded-xl p-3">
+        <div class="flex justify-between items-center mb-2">
+          <h2 class="text-sm font-semibold text-indigo-300">織り模様プレビュー（60×60グリッド）</h2>
+          <button onclick="generatePattern()" class="text-xs bg-indigo-600 hover:bg-indigo-500 px-3 py-1 rounded">生成</button>
+        </div>
+        <canvas id="weaveCanvas" width="360" height="360" class="border border-gray-600 rounded w-full" style="max-width:360px;display:block;margin:auto;"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// State
+let warpColors = ['#e74c3c','#f39c12','#2ecc71','#3498db'];
+let weftColors = ['#9b59b6','#1abc9c','#e67e22','#ecf0f1'];
+let warpAssign = [0,1,0,1,0,1,0,1]; // color index per warp thread (8 threads)
+let weftAssign = [0,1,0,1,0,1,0,1]; // color index per weft thread (8 threads)
+let selectedWarpColor = 0;
+let selectedWeftColor = 0;
+
+// Threading draft: 4 harnesses x 8 warp threads (harness[h][w])
+let draft = [
+  [1,0,0,0,1,0,0,0],
+  [0,1,0,0,0,1,0,0],
+  [0,0,1,0,0,0,1,0],
+  [0,0,0,1,0,0,0,1],
+];
+
+// Treadling: 8 rows x 4 treadles
+let treadling = [
+  [1,0,0,0],
+  [0,1,0,0],
+  [0,0,1,0],
+  [0,0,0,1],
+  [1,0,0,0],
+  [0,1,0,0],
+  [0,0,1,0],
+  [0,0,0,1],
+];
+
+const presets = {
+  plain: {
+    draft: [[1,0,1,0,1,0,1,0],[0,1,0,1,0,1,0,1],[1,0,1,0,1,0,1,0],[0,1,0,1,0,1,0,1]],
+    treadling: [[1,0,0,0],[0,1,0,0],[1,0,0,0],[0,1,0,0],[1,0,0,0],[0,1,0,0],[1,0,0,0],[0,1,0,0]],
+  },
+  twill22: {
+    draft: [[1,0,0,0,1,0,0,0],[0,1,0,0,0,1,0,0],[0,0,1,0,0,0,1,0],[0,0,0,1,0,0,0,1]],
+    treadling: [[1,1,0,0],[0,1,1,0],[0,0,1,1],[1,0,0,1],[1,1,0,0],[0,1,1,0],[0,0,1,1],[1,0,0,1]],
+  },
+  herringbone: {
+    draft: [[1,0,0,0,0,0,1,0],[0,1,0,0,0,1,0,0],[0,0,1,0,1,0,0,0],[0,0,0,1,0,0,0,1]],
+    treadling: [[1,1,0,0],[0,1,1,0],[0,0,1,1],[1,0,0,1],[0,0,1,1],[0,1,1,0],[1,1,0,0],[1,0,0,1]],
+  },
+  houndstooth: {
+    draft: [[1,1,0,0,1,1,0,0],[0,0,1,1,0,0,1,1],[1,1,0,0,1,1,0,0],[0,0,1,1,0,0,1,1]],
+    treadling: [[1,0,1,0],[1,0,1,0],[0,1,0,1],[0,1,0,1],[1,0,1,0],[1,0,1,0],[0,1,0,1],[0,1,0,1]],
+  },
+  satin: {
+    draft: [[1,0,0,0,0,1,0,0],[0,0,1,0,0,0,0,1],[0,0,0,0,1,0,0,0],[0,1,0,0,0,0,1,0]],
+    treadling: [[1,0,0,0],[0,0,1,0],[0,0,0,0],[0,1,0,0],[0,0,0,1],[1,0,0,0],[0,0,1,0],[0,1,0,0]],
+  },
+};
+
+function applyPreset(name) {
+  const p = presets[name];
+  draft = p.draft.map(r => [...r]);
+  treadling = p.treadling.map(r => [...r]);
+  renderDraft(); renderTreadling(); generatePattern();
+}
+
+function renderColorPalette(containerId, colors, selectedIdx, type) {
+  const el = document.getElementById(containerId);
+  el.innerHTML = '';
+  colors.forEach((c, i) => {
+    const div = document.createElement('div');
+    div.className = 'color-swatch' + (i === selectedIdx ? ' selected-swatch' : '');
+    div.style.background = c;
+    div.setAttribute('aria-label', `色${i+1}: ${c}`);
+    div.onclick = () => {
+      if (type === 'warp') selectedWarpColor = i;
+      else selectedWeftColor = i;
+      renderColorPalette(containerId, colors, i, type);
+    };
+    el.appendChild(div);
+  });
+}
+
+function renderWarpAssign() {
+  const el = document.getElementById('warpAssign');
+  el.innerHTML = '';
+  for (let i = 0; i < 8; i++) {
+    const div = document.createElement('div');
+    div.style.cssText = `width:28px;height:28px;border-radius:4px;cursor:pointer;background:${warpColors[warpAssign[i]]};border:2px solid #6366f1;`;
+    div.setAttribute('aria-label', `経糸${i+1}の色`);
+    div.title = `経糸${i+1}: クリックで色変更`;
+    div.onclick = () => { warpAssign[i] = selectedWarpColor; renderWarpAssign(); generatePattern(); };
+    el.appendChild(div);
+  }
+}
+
+function renderWeftAssign() {
+  const el = document.getElementById('weftAssign');
+  el.innerHTML = '';
+  for (let i = 0; i < 8; i++) {
+    const div = document.createElement('div');
+    div.style.cssText = `width:28px;height:28px;border-radius:4px;cursor:pointer;background:${weftColors[weftAssign[i]]};border:2px solid #6366f1;`;
+    div.setAttribute('aria-label', `緯糸${i+1}の色`);
+    div.title = `緯糸${i+1}: クリックで色変更`;
+    div.onclick = () => { weftAssign[i] = selectedWeftColor; renderWeftAssign(); generatePattern(); };
+    el.appendChild(div);
+  }
+}
+
+function addWarpColor() {
+  if (warpColors.length >= 8) return;
+  warpColors.push(document.getElementById('warpColorPicker').value);
+  renderColorPalette('warpColorPalette', warpColors, selectedWarpColor, 'warp');
+}
+function addWeftColor() {
+  if (weftColors.length >= 8) return;
+  weftColors.push(document.getElementById('weftColorPicker').value);
+  renderColorPalette('weftColorPalette', weftColors, selectedWeftColor, 'weft');
+}
+
+function renderGrid(containerId, data, rows, cols) {
+  const el = document.getElementById(containerId);
+  el.innerHTML = '';
+  for (let r = 0; r < rows; r++) {
+    const row = document.createElement('div');
+    row.className = 'flex gap-0.5';
+    for (let c = 0; c < cols; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'bit-cell ' + (data[r][c] ? 'bit-1' : 'bit-0');
+      cell.textContent = data[r][c];
+      cell.setAttribute('aria-label', `行${r+1}列${c+1}: ${data[r][c]}`);
+      cell.onclick = () => {
+        data[r][c] = data[r][c] ? 0 : 1;
+        renderGrid(containerId, data, rows, cols);
+        generatePattern();
+      };
+      row.appendChild(cell);
+    }
+    el.appendChild(row);
+  }
+}
+
+function renderDraft() { renderGrid('draftGrid', draft, 4, 8); }
+function renderTreadling() { renderGrid('treadlingGrid', treadling, 8, 4); }
+
+// Generate weave pattern
+function generatePattern() {
+  const canvas = document.getElementById('weaveCanvas');
+  const ctx = canvas.getContext('2d');
+  const W = 60, H = 60, cell = 6;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Build tie-up from draft + treadling
+  // For each weft row i, for each warp col j:
+  // determine if warp is up (1=warp visible) or down (0=weft visible)
+  for (let wy = 0; wy < H; wy++) {
+    const treadRow = treadling[wy % 8];
+    const weftColorHex = weftColors[weftAssign[wy % 8]];
+
+    for (let wx = 0; wx < W; wx++) {
+      const warpColorHex = warpColors[warpAssign[wx % 8]];
+      const warpDraftRow = draft.map(h => h[wx % 8]);
+
+      // Check if any active treadle raises a harness that this warp is threaded through
+      let warpUp = false;
+      for (let h = 0; h < 4; h++) {
+        if (treadRow[h] && warpDraftRow[h]) { warpUp = true; break; }
+      }
+
+      ctx.fillStyle = warpUp ? warpColorHex : weftColorHex;
+      ctx.fillRect(wx * cell, wy * cell, cell - 1, cell - 1);
+    }
+  }
+}
+
+function savePattern() {
+  const name = document.getElementById('patternName').value.trim();
+  if (!name) return;
+  const saved = JSON.parse(localStorage.getItem('loomPatterns') || '[]');
+  saved.push({ name, draft: JSON.parse(JSON.stringify(draft)), treadling: JSON.parse(JSON.stringify(treadling)), warpColors: [...warpColors], weftColors: [...weftColors], warpAssign: [...warpAssign], weftAssign: [...weftAssign] });
+  localStorage.setItem('loomPatterns', JSON.stringify(saved));
+  loadSavedPatterns();
+}
+
+function loadSavedPatterns() {
+  const saved = JSON.parse(localStorage.getItem('loomPatterns') || '[]');
+  const el = document.getElementById('savedPatterns');
+  el.innerHTML = '';
+  saved.forEach((p, i) => {
+    const div = document.createElement('div');
+    div.className = 'flex items-center gap-1';
+    const btn = document.createElement('button');
+    btn.className = 'flex-1 text-xs bg-gray-600 hover:bg-gray-500 px-2 py-1 rounded text-left truncate';
+    btn.textContent = p.name;
+    btn.onclick = () => {
+      draft = p.draft; treadling = p.treadling;
+      warpColors = p.warpColors; weftColors = p.weftColors;
+      warpAssign = p.warpAssign; weftAssign = p.weftAssign;
+      renderAll();
+    };
+    const del = document.createElement('button');
+    del.className = 'text-xs text-red-400 hover:text-red-300 px-1';
+    del.textContent = '×';
+    del.onclick = () => {
+      saved.splice(i, 1);
+      localStorage.setItem('loomPatterns', JSON.stringify(saved));
+      loadSavedPatterns();
+    };
+    div.appendChild(btn); div.appendChild(del);
+    el.appendChild(div);
+  });
+}
+
+function exportPNG() {
+  const canvas = document.getElementById('weaveCanvas');
+  const a = document.createElement('a');
+  a.download = 'weave-pattern.png';
+  a.href = canvas.toDataURL();
+  a.click();
+}
+
+function renderAll() {
+  renderColorPalette('warpColorPalette', warpColors, selectedWarpColor, 'warp');
+  renderColorPalette('weftColorPalette', weftColors, selectedWeftColor, 'weft');
+  renderWarpAssign(); renderWeftAssign();
+  renderDraft(); renderTreadling();
+  generatePattern();
+}
+
+renderAll();
+loadSavedPatterns();
+</script>
+</body>
+</html>
